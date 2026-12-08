@@ -18,6 +18,7 @@ class TransformerBlock(nn.Module):
             use_rope: bool = True,
             theta: float = 10000.0,
             max_seq_len: int = 256,
+            use_cache: bool = False,
     ) -> None:
         """
         d_model: Dimensionality of the Transformer block inputs.
@@ -36,6 +37,7 @@ class TransformerBlock(nn.Module):
             theta = theta,
             max_seq_len = max_seq_len,
             rope = rope,
+            use_cache = use_cache,
         )
         self.ffn_norm = RMSNorm(d_model, eps=rms_norm_eps, device=device, dtype=dtype)
         self.ffn = SwiGLU(
@@ -66,6 +68,7 @@ class TransformerLM(nn.Module):
             use_causal: bool = True,
             use_rope: bool = True,
             theta: float = 10000.0,
+            use_cache: bool = False,
     ) -> None:
         super().__init__()
         self.embedding = Embedding(
@@ -92,6 +95,7 @@ class TransformerLM(nn.Module):
             use_rope = use_rope,
             theta = theta,
             max_seq_len = context_length,
+            use_cache = use_cache,
         ) for _ in range(num_layers)])
 
         self.norm = RMSNorm(d_model=d_model, eps=rms_norm_eps, device=device, dtype=dtype)

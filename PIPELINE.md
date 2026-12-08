@@ -1,5 +1,10 @@
 # Train and run pipeline
 
+Text generation uses full-sequence attention by default. Pass `--use-cache` to
+`python -m cs336_basics.examples.generate_text` to enable the KV cache. With
+`--samples`, the samples share the prompt's cached keys, values and initial logits.
+Each sample generates its own continuation.
+
 ## Download and prepare dataset
 
 ### 1. Download and unzip

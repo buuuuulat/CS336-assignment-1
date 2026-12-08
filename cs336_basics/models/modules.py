@@ -189,7 +189,7 @@ class MultiHeadSelfAttention(nn.Module):
             dtype: torch.dtype | None = None,
             use_causal: bool = True,
             use_rope: bool = True,
-            use_cache: bool = True,
+            use_cache: bool = False,
             theta: float = 10000.0,
             max_seq_len: int = 256,
             rope: RoPE | None = None,  # if passed, use_rope becomes True
@@ -240,6 +240,8 @@ class MultiHeadSelfAttention(nn.Module):
         else:
             self.causal_mask = None
 
+        self.use_cache = use_cache
+        self.max_seq_len = max_seq_len
         if use_cache:
             self.kv_cache = KVCache()
 
@@ -247,18 +249,26 @@ class MultiHeadSelfAttention(nn.Module):
         seq_len = x.shape[-2]
         mask = self.causal_mask[:seq_len, :seq_len] if self.causal_mask is not None else None
 
-        k_cache, v_cache = self.kv_cache.get_cache()
-        cache_len = 0 if k_cache is None else k_cache.shape[-2]
-        new_seq_len = x.shape[-2] - cache_len
-
-        last_qkv = einsum(x[..., -new_seq_len:, :], self.Wqkv, "... seq_len d_model, qkv d_model -> ... seq_len qkv")
+        if self.use_cache:
+            k_cache, v_cache = self.kv_cache.get_cache()
+            cache_len = 0 if k_cache is None else k_cache.shape[-2]
+            new_seq_len = x.shape[-2] - cache_len
+            last_qkv = einsum(x[..., -new_seq_len:, :], self.Wqkv, "... seq_len d_model, qkv d_model -> ... seq_len qkv")
+        else:
+            last_qkv = einsum(x, self.Wqkv, "... seq_len d_model, qkv d_model -> ... seq_len qkv")
 
         q, k, v = torch.split(last_qkv, self.split_sizes, dim=-1)
         q = rearrange(q, "... seq_len (h d_k) -> ... h seq_len d_k", h=self.num_heads)
         k = rearrange(k, "... seq_len (h d_k) -> ... h seq_len d_k", h=self.num_heads)
         v = rearrange(v, "... seq_len (h d_v) -> ... h seq_len d_v", h=self.num_heads)
-        self.kv_cache.update(k, v)
-        k, v = self.kv_cache.get_cache()
+        if self.use_cache:
+            if cache_len + k.shape[-2] > self.max_seq_len:
+                raise ValueError(
+                    f"KV cache would contain {cache_len + k.shape[-2]} tokens, "
+                    f"exceeding the context length of {self.max_seq_len}"
+                )
+            self.kv_cache.update(k, v)
+            k, v = self.kv_cache.get_cache()
 
         if self.rope is not None:
             if token_positions is None:
