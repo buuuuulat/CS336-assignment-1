@@ -114,3 +114,19 @@ def decode(
         if next_token.item() == eof_id:
             break
     return tokenizer.decode(tokens[0].tolist())
+
+
+class KVCache:
+    def __init__(self):
+        self.cache: dict[str, torch.Tensor | None] = {"key": None, "value": None}
+
+    def update(self, key, value):
+        if self.cache["key"] is None:
+            self.cache["key"] = key
+            self.cache["value"] = value
+        else:
+            self.cache["key"] = torch.cat([self.cache["key"], key], dim=-2)
+            self.cache["value"] = torch.cat([self.cache["value"], value], dim=-2)
+
+    def get_cache(self):
+        return self.cache.values()

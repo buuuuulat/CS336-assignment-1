@@ -5,7 +5,7 @@ import torch
 import torch.nn as nn
 from einops import einsum, rearrange
 
-from cs336_basics.models.utils import scaled_dot_product_attention
+from cs336_basics.models.utils import scaled_dot_product_attention, KVCache
 
 
 def init_linear_(w: torch.Tensor, d_in: int, d_out: int) -> torch.Tensor:
@@ -189,6 +189,7 @@ class MultiHeadSelfAttention(nn.Module):
             dtype: torch.dtype | None = None,
             use_causal: bool = True,
             use_rope: bool = True,
+            use_cache: bool = True,
             theta: float = 10000.0,
             max_seq_len: int = 256,
             rope: RoPE | None = None,  # if passed, use_rope becomes True
@@ -239,15 +240,25 @@ class MultiHeadSelfAttention(nn.Module):
         else:
             self.causal_mask = None
 
+        if use_cache:
+            self.kv_cache = KVCache()
+
     def forward(self, x, token_positions=None):  # x: (..., seq_len, d_model)
         seq_len = x.shape[-2]
         mask = self.causal_mask[:seq_len, :seq_len] if self.causal_mask is not None else None
 
-        qkv = einsum(x, self.Wqkv, "... seq_len d_model, qkv d_model -> ... seq_len qkv")
-        q, k, v = torch.split(qkv, self.split_sizes, dim=-1)
+        k_cache, v_cache = self.kv_cache.get_cache()
+        cache_len = 0 if k_cache is None else k_cache.shape[-2]
+        new_seq_len = x.shape[-2] - cache_len
+
+        last_qkv = einsum(x[..., -new_seq_len:, :], self.Wqkv, "... seq_len d_model, qkv d_model -> ... seq_len qkv")
+
+        q, k, v = torch.split(last_qkv, self.split_sizes, dim=-1)
         q = rearrange(q, "... seq_len (h d_k) -> ... h seq_len d_k", h=self.num_heads)
         k = rearrange(k, "... seq_len (h d_k) -> ... h seq_len d_k", h=self.num_heads)
         v = rearrange(v, "... seq_len (h d_v) -> ... h seq_len d_v", h=self.num_heads)
+        self.kv_cache.update(k, v)
+        k, v = self.kv_cache.get_cache()
 
         if self.rope is not None:
             if token_positions is None:
