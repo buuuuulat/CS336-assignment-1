@@ -71,6 +71,7 @@ class TransformerLM(nn.Module):
             use_cache: bool = False,
     ) -> None:
         super().__init__()
+        self.use_cache = use_cache
         self.embedding = Embedding(
             num_embeddings = vocab_size,
             embedding_dim = d_model,
@@ -100,6 +101,10 @@ class TransformerLM(nn.Module):
 
         self.norm = RMSNorm(d_model=d_model, eps=rms_norm_eps, device=device, dtype=dtype)
         self.linear = Linear(in_features=d_model, out_features=vocab_size, device=device, dtype=dtype)
+
+    def truncate_cache(self, length: int) -> None:
+        for block in self.transformer_blocks:
+            block.attn.kv_cache.truncate(length)
 
     def forward(self, x: torch.Tensor, token_positions: torch.Tensor | None = None) -> torch.Tensor:
         x = self.embedding(x)

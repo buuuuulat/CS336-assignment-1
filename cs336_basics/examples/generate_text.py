@@ -67,8 +67,7 @@ if __name__ == "__main__":
 
     for sample in range(args.samples):
         if sample and prompt_logits is not None:
-            for block in model.transformer_blocks:
-                block.attn.kv_cache.truncate(len(token_ids))
+            model.truncate_cache(len(token_ids))
         text = decode(
             args.prompt,
             model,

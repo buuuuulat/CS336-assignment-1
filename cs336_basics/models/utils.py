@@ -99,12 +99,16 @@ def decode(
     token_ids = tokenizer.encode(prompt)
     tokens = torch.tensor(token_ids, dtype=torch.int64, device=device).unsqueeze(0)  # (1, seq_len)
     eof_id = tokenizer.encode(eof_token)[0]
+    use_cache = getattr(model, "use_cache", False)
+    if use_cache and prompt_logits is None:
+        model.truncate_cache(0)
     for step in range(max_new_tokens):
         if step == 0 and prompt_logits is not None:
             logits = prompt_logits
         else:
             with torch.no_grad():
-                logits = model(tokens)  # (1, seq_len, vocab_size)
+                model_input = tokens[:, -1:] if use_cache and step > 0 else tokens
+                logits = model(model_input)
 
         if temperature <= 0:
             next_logits = logits[0, -1, :]  # (vocab_size)
@@ -138,4 +142,4 @@ class KVCache:
     def truncate(self, length: int):
         for name, tensor in self.cache.items():
             if tensor is not None:
-                self.cache[name] = tensor[..., :length, :]
+                self.cache[name] = tensor[..., :length, :] if length else None

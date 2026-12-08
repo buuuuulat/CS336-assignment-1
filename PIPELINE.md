@@ -3,7 +3,9 @@
 Text generation uses full-sequence attention by default. Pass `--use-cache` to
 `python -m cs336_basics.examples.generate_text` to enable the KV cache. With
 `--samples`, the samples share the prompt's cached keys, values and initial logits.
-Each sample generates its own continuation.
+Each sample generates its own continuation. With caching enabled, pass the prompt
+once to `TransformerLM`, then pass only newly appended tokens on each forward call.
+Call `model.truncate_cache(0)` before starting an independent prompt.
 
 ## Download and prepare dataset
 

@@ -247,34 +247,32 @@ class MultiHeadSelfAttention(nn.Module):
 
     def forward(self, x, token_positions=None):  # x: (..., seq_len, d_model)
         seq_len = x.shape[-2]
-        mask = self.causal_mask[:seq_len, :seq_len] if self.causal_mask is not None else None
-
+        cache_len = 0
         if self.use_cache:
-            k_cache, v_cache = self.kv_cache.get_cache()
-            cache_len = 0 if k_cache is None else k_cache.shape[-2]
-            new_seq_len = x.shape[-2] - cache_len
-            last_qkv = einsum(x[..., -new_seq_len:, :], self.Wqkv, "... seq_len d_model, qkv d_model -> ... seq_len qkv")
-        else:
-            last_qkv = einsum(x, self.Wqkv, "... seq_len d_model, qkv d_model -> ... seq_len qkv")
+            cached_keys, _ = self.kv_cache.get_cache()
+            if cached_keys is not None:
+                cache_len = cached_keys.shape[-2]
+        end = cache_len + seq_len
+        if self.use_cache and end > self.max_seq_len:
+            raise ValueError(f"KV cache would contain {end} tokens, exceeding the context length of {self.max_seq_len}")
+        mask = self.causal_mask[cache_len:end, :end] if self.causal_mask is not None else None
 
-        q, k, v = torch.split(last_qkv, self.split_sizes, dim=-1)
+        qkv = einsum(x, self.Wqkv, "... seq_len d_model, qkv d_model -> ... seq_len qkv")
+        q, k, v = torch.split(qkv, self.split_sizes, dim=-1)
         q = rearrange(q, "... seq_len (h d_k) -> ... h seq_len d_k", h=self.num_heads)
         k = rearrange(k, "... seq_len (h d_k) -> ... h seq_len d_k", h=self.num_heads)
         v = rearrange(v, "... seq_len (h d_v) -> ... h seq_len d_v", h=self.num_heads)
-        if self.use_cache:
-            if cache_len + k.shape[-2] > self.max_seq_len:
-                raise ValueError(
-                    f"KV cache would contain {cache_len + k.shape[-2]} tokens, "
-                    f"exceeding the context length of {self.max_seq_len}"
-                )
-            self.kv_cache.update(k, v)
-            k, v = self.kv_cache.get_cache()
-
         if self.rope is not None:
             if token_positions is None:
-                token_positions = torch.arange(x.shape[-2], device=x.device)
+                token_positions = torch.arange(cache_len, end, device=x.device)
+            elif token_positions.ndim == x.ndim - 1:
+                token_positions = token_positions.unsqueeze(-2)  # broadcast across heads
             q = self.rope(q, token_positions)
             k = self.rope(k, token_positions)
+
+        if self.use_cache:
+            self.kv_cache.update(k, v)
+            k, v = self.kv_cache.get_cache()
 
         multihead = scaled_dot_product_attention(q, k, v, mask=mask)  # (..., q_n, v)
         multihead = rearrange(multihead, "... h seq d_v -> ... seq (h d_v)")
